@@ -2,6 +2,7 @@ import delta
 import utils
 from pyspark.sql.functions import col, row_number
 from pyspark.sql.window import Window
+import tqdm
 
 class Ingestor:
     def __init__(self, spark, catalog, schemaname, tablename, data_format):
@@ -17,11 +18,11 @@ class Ingestor:
     
     def load(self, path):
         df = (self.spark.read
-                .format(self.format)
-                .option("sep", ";")
-                .option("header", True)
-                .schema(self.data_schema)
-                .load(path))
+                  .format(self.format)
+                  .option("sep", ";")
+                  .option("header", True)
+                  .schema(self.data_schema)
+                  .load(path))
         return df
     
     def save(self, df):
@@ -70,13 +71,13 @@ class IngestorCDC(Ingestor):
 
     def load(self, path):
         df = (self.spark
-                .readStream
-                .format("cloudFiles")
-                .option("cloudFiles.format", "csv")
-                .option("sep", ";")
-                .option("header", True)
-                .schema(self.data_schema)
-                .load(path))
+                  .readStream
+                  .format("cloudFiles")
+                  .option("cloudFiles.format", "csv")
+                  .option("sep", ";")
+                  .option("header", True)
+                  .schema(self.data_schema)
+                  .load(path))
         
         return df
     
@@ -148,3 +149,33 @@ class IngestorCDF(IngestorCDC):
     def execute(self):
         df = self.load()
         return self.save(df)
+    
+class IngestorCubo:
+    def __init__(self, spark, catalog, schemaname, tablename):
+        self.spark      = spark
+        self.catalog    = catalog
+        self.schemaname = schemaname
+        self.tablename  = tablename
+        self.table      = f"{self.catalog}.{self.schemaname}.{self.tablename}"
+        self.set_query()
+
+    def set_query(self):
+        self.query = utils.import_query(f"{self.tablename}.sql")
+        
+    # **kwargs: Passar uma quantidade indefinida de parâmetros na função, sem precisar declarar.
+    def load(self, **kwargs):
+        df = self.spark.sql(self.query.format(**kwargs))
+        return df
+
+    def save(self, df, dt_ref):
+        (df.write
+           .mode("overwrite")
+           .option("replaceWhere", f"dtRef = '{dt_ref}'")
+           .saveAsTable(self.table))
+    
+    # Função de reprocessamento
+    def backfill(self, dt_start, dt_stop):
+        dates = utils.date_range(dt_start, dt_stop)
+        for dt in tqdm.tqdm(dates):
+            df = self.load(dt_ref=dt)
+            self.save(df=df, dt_ref=dt)
