@@ -2,7 +2,6 @@ import delta
 import utils
 from pyspark.sql.functions import col, row_number
 from pyspark.sql.window import Window
-import tqdm
 
 class Ingestor:
     def __init__(self, spark, catalog, schemaname, tablename, data_format):
@@ -175,6 +174,7 @@ class IngestorCubo:
     
     # Função de reprocessamento
     def backfill(self, dt_start, dt_stop):
+        import tqdm
         dates = utils.date_range(dt_start, dt_stop)
         for dt in tqdm.tqdm(dates):
             df = self.load(dt_ref=dt)
